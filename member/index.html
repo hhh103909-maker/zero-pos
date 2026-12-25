@@ -1,0 +1,41 @@
+<!doctype html>
+<html lang="zh-Hant">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>ZERO · 會員中心</title>
+<style>
+:root{font-family:Inter,"Segoe UI",system-ui,sans-serif;color:#171717;background:#f4f5f2}*{box-sizing:border-box}body{margin:0}.top{background:#111;color:#fff;padding:20px max(22px,calc((100% - 900px)/2));font-weight:850;letter-spacing:3px}.top small{float:right;color:#aaa;font-size:12px;letter-spacing:1px}.wrap{max-width:900px;margin:32px auto;padding:0 16px}.card{background:#fff;border:1px solid #e8e8e5;border-radius:17px;padding:23px;margin-bottom:15px;box-shadow:0 8px 30px #00000006}h1,h2{margin:0 0 12px}h1{font-size:26px}h2{font-size:18px}p{color:#777;line-height:1.65}button{background:#111;color:#fff;border:0;border-radius:9px;padding:12px 17px;cursor:pointer;font:inherit;font-weight:650}button.secondary{background:#eee;color:#111}button:disabled{opacity:.45;cursor:not-allowed}input,select{display:block;width:100%;padding:12px;border:1px solid #ddd;border-radius:9px;margin:7px 0 14px;font:inherit}label{font-size:13px;color:#555}.hidden{display:none!important}.muted{font-size:13px;color:#777}.status{white-space:pre-wrap;color:#555;font-size:13px;min-height:20px;margin:10px 0}.balance{font-size:36px;font-weight:800;letter-spacing:-1px}.grid{display:grid;grid-template-columns:1fr 1fr;gap:15px}.code{font-size:34px;font-weight:850;letter-spacing:8px;padding:18px;background:#f5f5f2;border-radius:12px;text-align:center}.row{display:flex;gap:10px;align-items:center;flex-wrap:wrap}.row>*{flex:1}.entry{padding:12px 0;border-bottom:1px solid #eee;display:flex;justify-content:space-between;gap:12px;font-size:14px}.positive{color:#167447}.negative{color:#b33}@media(max-width:650px){.grid{grid-template-columns:1fr}.wrap{margin:18px auto}.card{padding:18px}.code{font-size:28px;letter-spacing:5px}}
+</style>
+</head>
+<body>
+<header class="top">ZERO <small>MEMBER CENTER</small></header>
+<main class="wrap">
+<section class="card" id="login"><h1>Welcome to ZERO.</h1><p>登入以查看會員資料、錢包餘額、交易紀錄及產生一次性付款碼。</p><button id="googleLogin">使用 Google 登入</button><p class="muted">你的會員資料只會由本人帳戶讀取；錢包及交易由伺服器管理。</p></section>
+<section id="memberApp" class="hidden">
+ <section class="card"><div class="row"><div><h1>會員中心</h1><p id="email" class="muted"></p></div><button class="secondary" id="logout">登出</button></div><div class="grid"><div><div class="muted">錢包餘額（HKD）</div><div class="balance" id="balance">HK$ 0.00</div></div><div><div class="muted">會員狀態</div><h2 id="memberState">已登入</h2><div class="muted">餘額只可由授權後台增值或消費，不可由會員自行修改。</div></div></div></section>
+ <section class="card"><h2>個人資料</h2><label for="name">會員姓名</label><input id="name" maxlength="60" placeholder="請輸入姓名"><label for="phone">聯絡電話（選填）</label><input id="phone" maxlength="25" placeholder="請輸入電話"><button id="save">儲存資料</button></section>
+ <div class="grid"><section class="card"><h2>一次性付款碼</h2><p>付款碼有效期為 5 分鐘，只可成功使用一次。請在收銀時出示。</p><label for="coupon">使用優惠券（選填）</label><select id="coupon"><option value="">不使用優惠券</option></select><button id="generate">產生付款碼</button><div id="codeArea" class="hidden"><div class="code" id="code"></div><p class="muted" id="expires"></p></div><div class="status" id="codeStatus"></div></section>
+ <section class="card"><h2>優惠券</h2><div id="couponList" class="muted">載入中…</div></section></div>
+ <section class="card"><h2>錢包及交易紀錄</h2><div id="ledger"><p class="muted">載入中…</p></div></section>
+</section>
+<p class="status" id="status" role="status"></p>
+</main>
+<script type="module">
+import {initializeApp} from 'https://www.gstatic.com/firebasejs/10.14.1/firebase-app.js';
+import {getAuth,GoogleAuthProvider,signInWithPopup,onAuthStateChanged,signOut} from 'https://www.gstatic.com/firebasejs/10.14.1/firebase-auth.js';
+import {firebaseConfig} from './firebase-config.js';
+import {API_BASE} from '../app-config.js';
+const app=initializeApp(firebaseConfig),auth=getAuth(app),provider=new GoogleAuthProvider();
+const $=id=>document.getElementById(id);let currentUser=null,codeTimer=null;
+const status=m=>$('status').textContent=m;
+async function api(method,path,body={}){const user=auth.currentUser;if(!user)throw Error('登入狀態已失效，請重新登入。');const idToken=await user.getIdToken();const payload={method,path,body,idToken};const r=await fetch(API_BASE,{method:'POST',headers:{'Content-Type':'application/x-www-form-urlencoded;charset=UTF-8'},body:new URLSearchParams({payload:JSON.stringify(payload)})});const d=await r.json();if(!r.ok||!d.ok)throw Error(d.error||'伺服器請求失敗。');return d;}
+$('googleLogin').onclick=async()=>{try{status('正在開啟 Google 登入…');await signInWithPopup(auth,provider);status('');}catch(e){status('登入失敗：'+e.message);}};
+onAuthStateChanged(auth,async user=>{currentUser=user;if(!user){$('login').classList.remove('hidden');$('memberApp').classList.add('hidden');return;}$('login').classList.add('hidden');$('memberApp').classList.remove('hidden');$('email').textContent='登入帳戶：'+(user.email||'');try{await refresh();}catch(e){status('載入會員資料失敗：'+e.message);}});
+async function refresh(){const d=await api('GET','/member/me');$('name').value=d.member.name||'';$('phone').value=d.member.phone||'';$('balance').textContent='HK$ '+Number(d.balance||0).toFixed(2);$('memberState').textContent=d.member.name?'會員：'+d.member.name:'請先完成個人資料';renderLedger(d.ledger||[]);await loadCoupons();}
+function renderLedger(items){const root=$('ledger');root.replaceChildren();if(!items.length){root.textContent='暫時沒有交易紀錄。';root.className='muted';return;}root.className='';items.forEach(x=>{const row=document.createElement('div');row.className='entry';const left=document.createElement('span');const date=new Date(x.createdAt||0);left.textContent=(x.type==='topup'?'現金增值':x.type==='purchase'?'會員消費':'交易')+' · '+(Number.isNaN(date.getTime())?'':date.toLocaleString());const right=document.createElement('strong');const n=Number(x.amount||0);right.textContent=(n>=0?'+':'')+'HK$ '+n.toFixed(2);right.className=n>=0?'positive':'negative';row.append(left,right);root.append(row);});}
+async function loadCoupons(){const d=await api('GET','/member/coupons');const sel=$('coupon'),list=$('couponList');sel.replaceChildren(new Option('不使用優惠券',''));list.replaceChildren();if(!d.coupons.length){list.textContent='目前沒有可用優惠券。';return;}d.coupons.forEach(c=>{const label=c.type==='percent'?`${c.value}% 折扣`:`HK$ ${Number(c.value).toFixed(2)} 折扣`;sel.add(new Option(`${c.name}（${label}）`,c.id));const p=document.createElement('p');p.textContent=`${c.name} · ${label}`;list.append(p);});}
+$('save').onclick=async()=>{try{await api('POST','/member/profile',{name:$('name').value.trim(),phone:$('phone').value.trim()});status('會員資料已儲存。');await refresh();}catch(e){status('儲存失敗：'+e.message);}};
+$('generate').onclick=async()=>{try{const d=await api('POST','/member/payment-code',{couponId:$('coupon').value});$('codeArea').classList.remove('hidden');$('code').textContent=d.code;const tick=()=>{const left=Math.max(0,Math.ceil((d.expiresAt-Date.now())/1000));$('expires').textContent=left?`有效期剩餘 ${Math.floor(left/60)} 分 ${left%60} 秒`:'付款碼已過期，請重新產生。';$('generate').disabled=left>0;if(!left){clearInterval(codeTimer);$('code').textContent='已過期';}};clearInterval(codeTimer);tick();codeTimer=setInterval(tick,1000);$('codeStatus').textContent='請在有效時間內交給收銀員使用。';}catch(e){$('codeStatus').textContent='產生失敗：'+e.message;}};
+$('logout').onclick=async()=>{clearInterval(codeTimer);await signOut(auth);status('已登出。');};
+</script>
+</body></html>
