@@ -1,1 +1,0 @@
-# ZERO POS desktop starter currently uses Python standard library only.
